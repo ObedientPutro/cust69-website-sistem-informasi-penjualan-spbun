@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Core\BankAccountController;
 use App\Http\Controllers\Core\CustomerController;
 use App\Http\Controllers\Core\DashboardController;
 use App\Http\Controllers\Core\InventoryController;
@@ -135,6 +136,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
         Route::delete('/notifications/clear-read', [NotificationController::class, 'destroyAllRead'])->name('notifications.destroy-read');
         Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
+
+        // --- MASTER DATA: BANK ACCOUNTS ---
+        Route::get('/bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+        Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.save');
+        Route::put('/bank-accounts/{bankAccount}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
+        Route::delete('/bank-accounts/{bankAccount}', [BankAccountController::class, 'destroy'])->name('bank-accounts.delete');
+        Route::patch('/bank-accounts/{bankAccount}/toggle', [BankAccountController::class, 'toggleStatus'])->name('bank-accounts.toggle-status');
     });
 
 });

@@ -120,6 +120,12 @@ const menuGroupsRaw = [
                         roles: ['owner'],
                     },
                     {
+                        name: 'Rekening Bank',
+                        path: route('bank-accounts.index'),
+                        roles: ['owner'],
+                    },
+
+                    {
                         name: 'Pengaturan Website',
                         path: route('settings.index'),
                         roles: ['owner'],
