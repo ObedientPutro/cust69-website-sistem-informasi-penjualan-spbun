@@ -14,11 +14,19 @@ import { useSweetAlert } from '@/Composables/useSweetAlert';
 import IntegerInput from "@/Components/FormElements/IntegerInput.vue";
 import TimePicker from "@/Components/FormElements/TimePicker.vue"; // Pastikan TimePicker diimport
 
+interface BankAccount {
+    id: number;
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+}
+
 const props = defineProps<{
     products: any[];
     customers: any[];
     shipTypes: { value: string, label: string }[];
     activeShifts: Record<string, number>;
+    bankAccounts: BankAccount[];
 }>();
 
 const page = usePage();
@@ -34,6 +42,7 @@ const form = useForm({
     transaction_date: '',
     customer_id: '',
     payment_method: 'cash',
+    bank_account_id: '' as string | number,
     payment_proof: null as File | null,
     note: '',
     items: [{ product_id: '', quantity_liter: '0', price: 0 }]
@@ -67,10 +76,6 @@ watch(() => form.items[0].product_id, (newVal) => {
     }
 });
 
-const isSubmitDisabled = computed(() => {
-    return grandTotal.value <= 0 || isOverLimit.value || !isShiftOpen.value || form.processing;
-});
-
 const isCustomerModalOpen = ref(false);
 const newCustomerForm = useForm({
     manager_name: '', owner_name: '', ship_name: '', ship_type: 'fishing',
@@ -82,6 +87,27 @@ const paymentMethods = [
     { value: 'transfer', label: 'Transfer Bank' },
     { value: 'bon', label: 'Bon / Piutang' },
 ];
+
+const bankAccountOptions = computed(() => {
+    return props.bankAccounts.map(account => ({
+        value: account.id,
+        label: `${account.bank_name} - ${account.account_number}`
+    }));
+});
+
+const selectedBankAccount = computed(() => {
+    return props.bankAccounts.find(
+        account => String(account.id) === String(form.bank_account_id)
+    );
+});
+
+watch(() => form.payment_method, (newMethod) => {
+    if (newMethod !== 'transfer') {
+        form.bank_account_id = '';
+        form.payment_proof = null;
+        form.clearErrors('bank_account_id', 'payment_proof');
+    }
+});
 
 const selectedCustomer = computed(() => {
     return props.customers.find(c => c.id == form.customer_id);
@@ -107,10 +133,34 @@ const grandTotal = computed(() => {
     }, 0);
 });
 
+const isSubmitDisabled = computed(() => {
+    const isTransferIncomplete =
+        form.payment_method === 'transfer' &&
+        (!selectedBankAccount.value || !form.payment_proof);
+
+    return (
+        grandTotal.value <= 0 ||
+        isOverLimit.value ||
+        !isShiftOpen.value ||
+        isTransferIncomplete ||
+        form.processing
+    );
+});
+
 const submit = () => {
+    if (isSubmitDisabled.value) return;
+
     form.transaction_date = `${todayDate} ${currentTime.value}`;
     form.post(route('transactions.save'), {
-        onSuccess: () => {
+        onSuccess: (response) => {
+            const flash = response.props.flash as {
+                success?: string | null;
+                error?: string | null;
+            } | undefined;
+
+            // Jangan reset form jika backend gagal menyimpan.
+            if (!flash?.success || flash.error) return;
+
             form.reset();
             form.items = [{ product_id: '', quantity_liter: '', price: 0 }];
             currentTime.value = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -312,8 +362,51 @@ const formatRupiah = (val: number) => new Intl.NumberFormat('id-ID', { style: 'c
                             <option v-for="opt in paymentMethods" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                         </SelectInput>
                     </div>
-                    <div v-if="form.payment_method === 'transfer'" class="animate-fade-in">
-                        <FileDropzone v-model="form.payment_proof" label="Upload Bukti Transfer" accept="image/*" :error="form.errors.payment_proof" class="w-full" />
+                    <div
+                        v-if="form.payment_method === 'transfer'"
+                        class="space-y-5 animate-fade-in"
+                    >
+                        <Alert
+                            v-if="bankAccounts.length === 0"
+                            variant="error"
+                            title="Rekening Bank Tidak Tersedia"
+                            message="Belum ada rekening bank yang aktif. Silakan hubungi admin."
+                        />
+
+                        <SelectInput
+                            v-model="form.bank_account_id"
+                            label="Rekening Tujuan Transfer"
+                            placeholder="-- Pilih Rekening Tujuan --"
+                            :options="bankAccountOptions"
+                            :error="form.errors.bank_account_id"
+                            :disabled="bankAccounts.length === 0"
+                            required
+                        />
+
+                        <div
+                            v-if="selectedBankAccount"
+                            class="rounded-lg border border-blue-100 bg-blue-50/50 p-4 dark:border-blue-900/30 dark:bg-blue-900/10"
+                        >
+                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Rekening Tujuan
+                            </p>
+                            <p class="mt-1 font-bold text-gray-800 dark:text-white">
+                                {{ selectedBankAccount.bank_name }}
+                                -
+                                {{ selectedBankAccount.account_number }}
+                            </p>
+                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                                A.n. {{ selectedBankAccount.account_holder }}
+                            </p>
+                        </div>
+
+                        <FileDropzone
+                            v-model="form.payment_proof"
+                            label="Upload Bukti Transfer"
+                            accept="image/*"
+                            :error="form.errors.payment_proof"
+                            class="w-full"
+                        />
                     </div>
                     <div class="mt-5">
                         <TextArea v-model="form.note" label="Catatan Tambahan (Opsional)" placeholder="Contoh: Plat nomor kendaraan..." />
@@ -341,6 +434,21 @@ const formatRupiah = (val: number) => new Intl.NumberFormat('id-ID', { style: 'c
                             </div>
                             <div class="flex justify-between items-center text-sm text-brand-100">
                                 <span>Metode</span><span class="font-bold bg-white/20 px-2 py-0.5 rounded capitalize">{{ form.payment_method }}</span>
+                            </div>
+
+                            <div
+                                v-if="form.payment_method === 'transfer' && selectedBankAccount"
+                                class="flex justify-between items-start gap-3 text-sm text-brand-100 border-t border-white/10 pt-3"
+                            >
+                                <span>Rekening Tujuan</span>
+                                <div class="text-right">
+                                    <p class="font-semibold">
+                                        {{ selectedBankAccount.bank_name }}
+                                    </p>
+                                    <p class="text-xs mt-1">
+                                        {{ selectedBankAccount.account_number }}
+                                    </p>
+                                </div>
                             </div>
                         </div>
                         <Button @click="submit" size="md" class="w-full justify-center py-4 text-lg font-bold text-gray-900 border-none shadow-lg disabled:opacity-70 disabled:cursor-not-allowed" :processing="form.processing" :disabled="isSubmitDisabled">

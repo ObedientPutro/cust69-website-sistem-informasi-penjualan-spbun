@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Transaction;
 
 use App\Enums\PaymentMethodEnum;
+use App\Models\BankAccount;
 use App\Models\Customer;
 use App\Models\Product;
 use Illuminate\Foundation\Http\FormRequest;
@@ -36,6 +37,15 @@ class StoreBackdateTransactionRequest extends FormRequest
             'payment_method' => ['required', Rule::enum(PaymentMethodEnum::class)],
             'customer_id' => ['required', Rule::exists(Customer::class, 'id')],
 
+            'bank_account_id' => [
+                'exclude_unless:payment_method,' . PaymentMethodEnum::TRANSFER->value,
+                'bail',
+                'required',
+                'integer',
+                Rule::exists(BankAccount::class, 'id'),
+            ],
+
+            // Bukti dapat tidak tersedia untuk pencatatan administratif lampau.
             'payment_proof' => ['nullable', 'image', 'max:5120'],
             'note' => ['nullable', 'string', 'max:255'],
         ];
@@ -46,6 +56,9 @@ class StoreBackdateTransactionRequest extends FormRequest
         return [
             'transaction_date.before_or_equal' => 'Tanggal transaksi tidak boleh masa depan.',
             'customer_id.required' => 'Pelanggan wajib dipilih untuk pencatatan administratif.',
+            'bank_account_id.required' => 'Rekening tujuan transfer wajib dipilih.',
+            'bank_account_id.integer' => 'Rekening tujuan transfer tidak valid.',
+            'bank_account_id.exists' => 'Rekening tujuan tidak ditemukan.',
         ];
     }
 }

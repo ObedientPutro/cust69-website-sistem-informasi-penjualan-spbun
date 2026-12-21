@@ -52,6 +52,11 @@ const menuGroupsRaw = [
                         path: route('history.transactions.index'),
                         roles: ['owner', 'operator'],
                     },
+                    {
+                        name: 'Galeri Bukti Transfer',
+                        path: route('transfer-gallery.index'),
+                        roles: ['owner'],
+                    },
                 ],
             },
             {

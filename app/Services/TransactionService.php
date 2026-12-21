@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\PaymentMethodEnum;
 use App\Enums\PaymentStatusEnum;
 use App\Enums\UserRoleEnum;
+use App\Models\BankAccount;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\PumpShift;
@@ -27,6 +28,26 @@ class TransactionService
     {
         return DB::transaction(function () use ($data, $fileProof) {
             $user = Auth::user();
+
+            $bankAccountId = null;
+            if ($data['payment_method'] === PaymentMethodEnum::TRANSFER->value) {
+
+                $bankAccount = BankAccount::query()
+                    ->active()
+                    ->where('id', $data['bank_account_id'] ?? null)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$bankAccount) {
+                    throw ValidationException::withMessages([
+                        'bank_account_id' =>
+                            'Rekening tujuan tidak ditemukan atau sudah dinonaktifkan.',
+                    ]);
+                }
+
+                $bankAccountId = $bankAccount->id;
+            }
+
             $trxCode = $this->generateTrxCode();
 
             $grandTotal = 0;
@@ -98,6 +119,7 @@ class TransactionService
                 'transaction_date' => $transactionDate,
                 'payment_method' => $data['payment_method'],
                 'payment_status' => $paymentStatus,
+                'bank_account_id' => $bankAccountId,
                 'payment_proof' => $proofPath,
                 'grand_total' => $grandTotal,
                 'note' => $data['note'] ?? null,
@@ -144,6 +166,10 @@ class TransactionService
     public function updateTransaction(Transaction $transaction, array $data): Transaction
     {
         return DB::transaction(function () use ($transaction, $data) {
+            $transaction = Transaction::query()
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
+
             // A. ROLLBACK: Kembalikan Stok & Limit Kredit Lama
             foreach ($transaction->items as $oldItem) {
                 $oldItem->product->increment('stock', $oldItem->quantity_liter);
@@ -183,11 +209,32 @@ class TransactionService
             }
 
             // D. UPDATE HEADER TRANSAKSI
-            $transaction->update([
-                'transaction_date' => Carbon::parse($data['transaction_date'])->setTimeFrom($transaction->transaction_date),
+            $transaction->fill([
+                'transaction_date' => Carbon::parse(
+                    $data['transaction_date']
+                )->setTimeFrom($transaction->transaction_date),
+
                 'grand_total' => $grandTotal,
+
                 'note' => $data['note'] ?? $transaction->note,
             ]);
+
+            $dateChanged = $transaction->isDirty('transaction_date');
+
+            $amountChanged =
+                round((float) $transaction->getOriginal('grand_total'), 2)
+                !== round((float) $grandTotal, 2);
+
+            // Reset checklist apabila nominal atau tanggal transaksi berubah.
+            if (
+                $transaction->payment_method === PaymentMethodEnum::TRANSFER
+                && ($dateChanged || $amountChanged)
+            ) {
+                $transaction->transfer_checked_at = null;
+                $transaction->transfer_checked_by = null;
+            }
+
+            $transaction->save();
 
             return $transaction;
         });
@@ -200,6 +247,10 @@ class TransactionService
     public function returnTransaction(Transaction $transaction, string $reason): Transaction
     {
         return DB::transaction(function () use ($transaction, $reason) {
+            $transaction = Transaction::query()
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
+
             foreach ($transaction->items as $item) {
                 $item->product->increment('stock', $item->quantity_liter);
             }
@@ -208,10 +259,17 @@ class TransactionService
                 $transaction->customer->increment('credit_limit', $transaction->grand_total);
             }
 
-            $transaction->update([
+            $transaction->fill([
                 'payment_status' => PaymentStatusEnum::RETURNED,
                 'note' => $transaction->note . " [RETURNED: $reason]",
             ]);
+
+            if ($transaction->payment_method === PaymentMethodEnum::TRANSFER) {
+                $transaction->transfer_checked_at = null;
+                $transaction->transfer_checked_by = null;
+            }
+
+            $transaction->save();
 
             return $transaction;
         });
@@ -322,6 +380,24 @@ class TransactionService
         return DB::transaction(function () use ($data, $fileProof) {
             $user = Auth::user();
 
+            $bankAccountId = null;
+
+            if ($data['payment_method'] === PaymentMethodEnum::TRANSFER->value) {
+                // Rekening nonaktif tetap valid untuk pencatatan historis.
+                $bankAccount = BankAccount::query()
+                    ->where('id', $data['bank_account_id'] ?? null)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$bankAccount) {
+                    throw ValidationException::withMessages([
+                        'bank_account_id' => 'Rekening tujuan transfer tidak ditemukan.',
+                    ]);
+                }
+
+                $bankAccountId = $bankAccount->id;
+            }
+
             // Gunakan tanggal inputan untuk generate kode
             $inputDate = Carbon::parse($data['transaction_date']);
             $trxCode = $this->generateTrxCode('BKD', $inputDate);
@@ -381,6 +457,7 @@ class TransactionService
                 'transaction_date' => $inputDate->setTimeFrom(Carbon::now()), // Tgl Input + Jam Sekarang (atau set 00:00 bebas)
                 'payment_method' => $data['payment_method'],
                 'payment_status' => $paymentStatus,
+                'bank_account_id' => $bankAccountId,
                 'payment_proof' => $proofPath,
                 'grand_total' => $grandTotal,
                 'note' => ($data['note'] ?? '') . ' [Input Manual/Backdate]',

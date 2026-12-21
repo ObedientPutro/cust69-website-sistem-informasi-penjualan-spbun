@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Transaction\StoreBackdateTransactionRequest;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
 use App\Http\Requests\Transaction\UpdateTransactionRequest;
+use App\Models\BankAccount;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Transaction;
@@ -43,11 +44,24 @@ class TransactionController extends Controller
 
         $activeShifts = $this->shiftService->getActiveShiftsMap();
 
+        $bankAccounts = BankAccount::query()
+            ->active()
+            ->select(
+                'id',
+                'bank_name',
+                'account_number',
+                'account_holder'
+            )
+            ->orderBy('bank_name')
+            ->orderBy('account_number')
+            ->get();
+
         return Inertia::render('Transaction/Create', [
             'products' => $products,
             'customers' => $customers,
             'shipTypes' => ShipTypeEnum::toArray(),
             'activeShifts' => $activeShifts,
+            'bankAccounts' => $bankAccounts,
         ]);
     }
 
@@ -149,10 +163,19 @@ class TransactionController extends Controller
             ->orderBy('manager_name')
             ->get();
 
+        // Backdate dapat merujuk rekening yang sudah nonaktif.
+        $bankAccounts = BankAccount::query()
+            ->select('id', 'bank_name', 'account_number', 'account_holder', 'is_active')
+            ->orderByDesc('is_active')
+            ->orderBy('bank_name')
+            ->orderBy('account_number')
+            ->get();
+
         return Inertia::render('Transaction/CreateBackdate', [
             'products' => $products,
             'customers' => $customers,
             'shipTypes' => ShipTypeEnum::toArray(),
+            'bankAccounts' => $bankAccounts,
         ]);
     }
 

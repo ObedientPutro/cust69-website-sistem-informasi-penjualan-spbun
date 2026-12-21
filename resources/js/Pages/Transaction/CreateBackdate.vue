@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Button from '@/Components/Ui/Button.vue';
@@ -15,10 +15,19 @@ import IntegerInput from "@/Components/FormElements/IntegerInput.vue";
 import DatePicker from "@/Components/FormElements/DatePicker.vue";
 import TimePicker from "@/Components/FormElements/TimePicker.vue";
 
+interface BankAccount {
+    id: number;
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+    is_active: boolean;
+}
+
 const props = defineProps<{
     products: any[];
     customers: any[];
     shipTypes: { value: string, label: string }[];
+    bankAccounts: BankAccount[];
 }>();
 
 const swal = useSweetAlert();
@@ -32,6 +41,7 @@ const form = useForm({
     transaction_date: '', // Digabung saat submit
     customer_id: '',
     payment_method: 'cash',
+    bank_account_id: '' as string | number,
     payment_proof: null as File | null,
     note: '',
     items: [{ product_id: '', quantity_liter: '0', price: 0 }]
@@ -65,8 +75,38 @@ const isOverLimit = computed(() => {
     return false;
 });
 
+const bankAccountOptions = computed(() =>
+    props.bankAccounts.map(account => ({
+        value: account.id,
+        label: account.bank_name + ' - ' + account.account_number
+            + (account.is_active ? '' : ' (Nonaktif)')
+    }))
+);
+
+const selectedBankAccount = computed(() =>
+    props.bankAccounts.find(
+        account => String(account.id) === String(form.bank_account_id)
+    )
+);
+
+watch(() => form.payment_method, (method) => {
+    if (method !== 'transfer') {
+        form.bank_account_id = '';
+        form.payment_proof = null;
+        form.clearErrors('bank_account_id', 'payment_proof');
+    }
+});
+
 const isSubmitDisabled = computed(() => {
-    return grandTotal.value <= 0 || isOverLimit.value || form.processing;
+    const missingBank =
+        form.payment_method === 'transfer' && !selectedBankAccount.value;
+
+    return (
+        grandTotal.value <= 0 ||
+        isOverLimit.value ||
+        missingBank ||
+        form.processing
+    );
 });
 
 // --- METHODS ---
@@ -80,12 +120,21 @@ const formatRupiah = (val: number) => new Intl.NumberFormat('id-ID', { style: 'c
 
 // --- SUBMIT TRANSACTION ---
 const submit = () => {
+    if (isSubmitDisabled.value) return;
+
     // Gabungkan Tanggal & Jam Inputan
     form.transaction_date = `${inputDate.value} ${inputTime.value}`;
 
     form.post(route('transactions.store-backdate'), {
-        onSuccess: () => {
-            swal.toast('Transaksi Lampau Berhasil Disimpan!', 'success');
+        onSuccess: (response) => {
+            const flash = response.props.flash as {
+                success?: string | null;
+                error?: string | null;
+            } | undefined;
+
+            if (flash?.success && !flash.error) {
+                swal.toast('Transaksi Lampau Berhasil Disimpan!', 'success');
+            }
         },
         onError: () => {
             swal.toast('Gagal menyimpan transaksi.', 'error');
@@ -287,8 +336,38 @@ const submitNewCustomer = () => {
                         </SelectInput>
                     </div>
 
-                    <div v-if="form.payment_method === 'transfer'" class="animate-fade-in">
-                        <FileDropzone v-model="form.payment_proof" label="Upload Bukti Transfer" accept="image/*" :error="form.errors.payment_proof" class="w-full" />
+                    <div v-if="form.payment_method === 'transfer'" class="space-y-4 animate-fade-in">
+                        <Alert
+                            v-if="bankAccounts.length === 0"
+                            variant="error"
+                            title="Rekening Bank Tidak Tersedia"
+                            message="Belum ada rekening yang dapat dipilih."
+                        />
+
+                        <SelectInput
+                            v-model="form.bank_account_id"
+                            label="Rekening Tujuan Transfer"
+                            placeholder="-- Pilih Rekening Tujuan --"
+                            :options="bankAccountOptions"
+                            :error="form.errors.bank_account_id"
+                            :disabled="bankAccounts.length === 0"
+                            required
+                        />
+
+                        <div v-if="selectedBankAccount" class="rounded-lg border border-blue-100 bg-blue-50/50 p-4 dark:border-blue-900/30 dark:bg-blue-900/10">
+                            <p class="text-sm font-semibold text-gray-800 dark:text-white">
+                                {{ selectedBankAccount.bank_name }} - {{ selectedBankAccount.account_number }}
+                            </p>
+                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">A.n. {{ selectedBankAccount.account_holder }}</p>
+                            <p v-if="!selectedBankAccount.is_active" class="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                                Rekening sudah nonaktif. Pilih hanya jika transaksi saat itu memang menggunakan rekening ini.
+                            </p>
+                        </div>
+
+                        <FileDropzone v-model="form.payment_proof" label="Upload Bukti Transfer (Opsional)" accept="image/*" :error="form.errors.payment_proof" class="w-full" />
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            Transaksi lampau tanpa bukti foto tetap tercatat, tetapi tidak masuk galeri pencocokan.
+                        </p>
                     </div>
 
                     <div class="mt-5">
