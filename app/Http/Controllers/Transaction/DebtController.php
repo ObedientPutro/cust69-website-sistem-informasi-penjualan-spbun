@@ -6,12 +6,12 @@ use App\Enums\PaymentMethodEnum;
 use App\Enums\PaymentStatusEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Debt\RepayDebtRequest;
-use App\Http\Requests\Transaction\UpdateTransactionRequest;
+use App\Models\BankAccount;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Services\DebtService;
-use App\Services\TransactionService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class DebtController extends Controller
@@ -28,7 +28,7 @@ class DebtController extends Controller
         $productId = $request->input('product_id');
         $paymentStatus = $request->input('payment_status');
 
-        $query = Transaction::with(['customer', 'user', 'items.product'])
+        $query = Transaction::with(['customer', 'user', 'items.product', 'bankAccount:id,bank_name,account_number,account_holder,is_active'])
             ->where('payment_method', PaymentMethodEnum::BON);
 
         // --- FILTERING ---
@@ -39,11 +39,8 @@ class DebtController extends Controller
             ]);
         }
 
-        if ($search) {
-            $query->whereHas('customer', function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('ship_name', 'like', "%{$search}%");
-            });
+        if ($paymentStatus) {
+            $query->where('payment_status', $paymentStatus);
         }
 
         if ($productId) {
@@ -52,8 +49,13 @@ class DebtController extends Controller
             });
         }
 
-        if ($paymentStatus) {
-            $query->where('payment_status', $paymentStatus);
+        if ($search) {
+            $query->where(function($subQuery) use ($search) {
+                $subQuery->where('trx_code', 'like', "%{$search}%")
+                    ->orWhereHas('customer', function($q) use ($search) {
+                        $q->where('ship_name', 'like', "%{$search}%");
+                    });
+            });
         }
 
         // --- SORTING ---
@@ -70,6 +72,12 @@ class DebtController extends Controller
         return Inertia::render('Debt/Index', [
             'debts' => $query->paginate(15)->withQueryString(),
             'products' => Product::select('id', 'name')->orderBy('name')->get(),
+            'bankAccounts' => BankAccount::query()
+                ->active()
+                ->select('id', 'bank_name', 'account_number', 'account_holder')
+                ->orderBy('bank_name')
+                ->orderBy('account_number')
+                ->get(),
             'totalUnpaid' => $totalUnpaid,
             'totalBonFilter' => $totalBonFilter,
             'filters' => [
@@ -92,8 +100,14 @@ class DebtController extends Controller
             );
 
             return redirect()->back()->with('success', 'Pelunasan berhasil dicatat. Status Lunas.');
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Gagal memproses pelunasan: ' . $e->getMessage());
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return redirect()->back()->withErrors([
+                'repayment_method' => 'Gagal memproses pelunasan. Silakan coba lagi.',
+            ]);
         }
     }
 }

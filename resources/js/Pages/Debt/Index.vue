@@ -20,6 +20,12 @@ import IntegerInput from "@/Components/FormElements/IntegerInput.vue";
 const props = defineProps<{
     debts: any;
     products: any[];
+    bankAccounts: {
+        id: number;
+        bank_name: string;
+        account_number: string;
+        account_holder: string;
+    }[];
     totalUnpaid: number;
     totalBonFilter: number;
     filters: any
@@ -38,13 +44,33 @@ const filterForm = ref({
     payment_status: props.filters.payment_status || '',
 });
 
-const applyFilter = debounce(() => {
-    router.get(route('debts.index'), pickBy(filterForm.value), {
-        preserveState: true, preserveScroll: true, replace: true
-    });
+const applySearch = debounce(() => {
+    applyFilter();
 }, 500);
 
-watch(filterForm, () => applyFilter(), { deep: true });
+const applyFilter = () => {
+    router.get(route('debts.index'), pickBy(filterForm.value), {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true
+    });
+};
+
+watch(() => filterForm.value.search, applySearch);
+watch(() => [
+    filterForm.value.start_date,
+    filterForm.value.end_date,
+    filterForm.value.product_id,
+    filterForm.value.payment_status,
+], applyFilter);
+
+watch(() => props.filters, (newFilters) => {
+    filterForm.value.search = newFilters.search || '';
+    filterForm.value.start_date = newFilters.start_date || '';
+    filterForm.value.end_date = newFilters.end_date || '';
+    filterForm.value.product_id = newFilters.product_id || '';
+    filterForm.value.payment_status = newFilters.payment_status || '';
+}, { deep: true });
 
 // --- TABLE CONFIG ---
 const columns = [
@@ -70,8 +96,31 @@ const selectedTransaction = ref<any>(null);
 // Form Bayar
 const payForm = useForm({
     repayment_method: 'cash',
+    bank_account_id: '' as string | number,
     payment_proof: null as File | null,
     _method: 'post',
+});
+
+const bankOptions = computed(() => props.bankAccounts.map(account => ({
+    value: account.id,
+    label: `${account.bank_name} - ${account.account_number} (${account.account_holder})`,
+})));
+
+const canRepay = computed(() =>
+    payForm.repayment_method === 'cash' ||
+    (payForm.repayment_method === 'transfer' &&
+        !!payForm.bank_account_id &&
+        bankOptions.value.some(option => option.value === Number(payForm.bank_account_id)) &&
+        !!payForm.payment_proof)
+);
+
+watch(() => payForm.repayment_method, method => {
+    payForm.clearErrors('repayment_method');
+    if (method !== 'transfer') {
+        payForm.bank_account_id = '';
+        payForm.payment_proof = null;
+        payForm.clearErrors('bank_account_id', 'payment_proof');
+    }
 });
 
 // Form Edit (Sama dengan Transaction History)
@@ -85,15 +134,20 @@ const editForm = useForm({
 const openPayModal = (row: any) => {
     selectedTransaction.value = row;
     payForm.reset();
+    payForm.clearErrors();
     isPayModalOpen.value = true;
 };
 
 const submitRepayment = () => {
+    if (!selectedTransaction.value || payForm.processing || !canRepay.value) return;
+
     payForm.post(route('debts.repay', selectedTransaction.value.id), {
+        forceFormData: true,
         onSuccess: () => {
             isPayModalOpen.value = false;
             swal.toast('Pelunasan berhasil!', 'success');
         },
+        onError: () => swal.toast('Pelunasan gagal. Periksa kembali data.', 'error'),
         preserveScroll: true
     });
 };
@@ -188,7 +242,14 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             </MetricCard>
         </div>
 
-        <DataTable :rows="debts.data" :columns="columns" :pagination="debts" :filters="filters" :enableActions="false">
+        <DataTable
+            :rows="debts.data"
+            :columns="columns"
+            :pagination="debts"
+            :filters="filters"
+            :enableActions="false"
+            :searchInfo="'Cari Kode TRX atau Nama Kapal'"
+        >
             <template #cell-transaction_date="{ row }">
                 <div class="text-sm">
                     <span class="font-bold text-brand-600 dark:text-brand-400 block">{{ row.trx_code }}</span>
@@ -221,6 +282,9 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
                 <Badge :color="row.payment_status === 'paid' ? 'success' : 'error'" variant="light">
                     {{ row.payment_status === 'paid' ? 'Lunas' : 'Belum Lunas' }}
                 </Badge>
+                <div v-if="row.payment_status === 'paid' && row.repayment_method === 'transfer'" class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                    {{ row.bank_account ? row.bank_account.bank_name + ' · ' + row.bank_account.account_number : 'Transfer · Belum ditentukan' }}
+                </div>
                 <div v-if="row.paid_at" class="mt-1 text-[10px] text-green-600">
                     Paid: {{ new Date(row.paid_at).toLocaleDateString('id-ID') }}
                 </div>
@@ -272,7 +336,7 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             <div class="mb-5 p-4 bg-gray-50 rounded-xl border border-gray-100 dark:bg-gray-800 dark:border-gray-700">
                 <div class="flex justify-between items-center mb-2">
                     <span class="text-sm text-gray-500">Pelanggan</span>
-                    <span class="font-bold text-gray-800 dark:text-white">{{ selectedTransaction?.customer?.name }}</span>
+                    <span class="font-bold text-gray-800 dark:text-white">{{ selectedTransaction?.customer?.ship_name }}</span>
                 </div>
                 <div class="mt-3 pt-3 border-t border-gray-200 dark:border-gray-600 flex justify-between items-center">
                     <span class="text-sm font-medium text-gray-700 dark:text-gray-300">Total Tagihan</span>
@@ -283,18 +347,30 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             </div>
 
             <form @submit.prevent="submitRepayment" class="space-y-5">
-                <SelectInput v-model="payForm.repayment_method" label="Metode Pelunasan">
+                <SelectInput v-model="payForm.repayment_method" label="Metode Pelunasan" :error="payForm.errors.repayment_method" :disabled="payForm.processing">
                     <option value="cash">Tunai (Cash)</option>
                     <option value="transfer">Transfer Bank</option>
                 </SelectInput>
 
-                <div v-if="payForm.repayment_method === 'transfer'" class="animate-fade-in">
+                <div v-if="payForm.repayment_method === 'transfer'" class="animate-fade-in space-y-4">
+                    <SelectInput
+                        v-model="payForm.bank_account_id"
+                        label="Rekening Tujuan"
+                        placeholder="Pilih rekening tujuan"
+                        :options="bankOptions"
+                        :error="payForm.errors.bank_account_id"
+                        :disabled="payForm.processing || bankOptions.length === 0"
+                        required
+                    />
+                    <p v-if="bankOptions.length === 0" class="text-sm text-error-600 dark:text-error-400">
+                        Belum ada rekening aktif. Hubungi owner untuk mengaktifkan rekening.
+                    </p>
                     <FileDropzone v-model="payForm.payment_proof" label="Bukti Transfer (Wajib)" accept="image/*" :error="payForm.errors.payment_proof" />
                 </div>
 
                 <div class="mt-6 flex justify-end gap-3 border-t border-gray-100 dark:border-gray-700 pt-4">
                     <Button type="button" variant="outline" @click="isPayModalOpen = false">Batal</Button>
-                    <Button type="submit" variant="primary" :processing="payForm.processing">Proses Lunas</Button>
+                    <Button type="submit" variant="primary" :processing="payForm.processing" :disabled="!canRepay">Proses Lunas</Button>
                 </div>
             </form>
         </Modal>
@@ -305,7 +381,7 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
                     <strong>Perhatian:</strong> Mengubah jumlah liter akan otomatis menyesuaikan limit kredit pelanggan dan stok produk.
                 </div>
                 <div v-for="(item, index) in editForm.items" :key="index" class="p-3 bg-gray-50 dark:bg-gray-800 rounded-lg border dark:border-gray-700">
-                    <div class="flex justify-between text-sm font-bold mb-2">
+                    <div class="flex justify-between text-sm font-bold mb-2 text-gray-800 dark:text-white">
                         <span>{{ products.find(p => p.id == item.product_id)?.name || 'Produk' }}</span>
                     </div>
                     <IntegerInput

@@ -62,6 +62,15 @@ watch(() => [
     filterForm.value.payment_method
 ], applyFilter);
 
+watch(() => props.filters, (newFilters) => {
+    filterForm.value.search = newFilters.search || '';
+    filterForm.value.start_date = newFilters.start_date || '';
+    filterForm.value.end_date = newFilters.end_date || '';
+    filterForm.value.product_id = newFilters.product_id || '';
+    filterForm.value.payment_status = newFilters.payment_status || '';
+    filterForm.value.payment_method = newFilters.payment_method || '';
+}, { deep: true });
+
 // --- TABLE COLUMNS ---
 const columns = [
     { label: 'Kode / Waktu', key: 'transaction_date', sortable: true, align: 'left' },
@@ -222,7 +231,14 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             </MetricCard>
         </div>
 
-        <DataTable :rows="transactions.data" :columns="columns" :pagination="transactions" :filters="filters" :enableActions="true">
+        <DataTable
+            :rows="transactions.data"
+            :columns="columns"
+            :pagination="transactions"
+            :filters="filters"
+            :enableActions="true"
+            :searchInfo="'Cari Kode TRX atau Nama Kapal'"
+        >
             <template #cell-transaction_date="{ row }">
                 <div class="text-sm">
                     <span class="font-bold text-brand-600 dark:text-brand-400 block">{{ row.trx_code }}</span>
@@ -252,7 +268,13 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             </template>
 
             <template #cell-payment_method="{ row }">
-                <span class="uppercase text-xs font-bold text-gray-500">{{ row.payment_method }}</span>
+                <div class="flex flex-col items-center">
+                    <span class="uppercase text-xs font-bold text-gray-500">{{ row.payment_method }}</span>
+
+                    <span v-if="row.is_backdate" class="mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-yellow-100 text-yellow-700 border border-yellow-200">
+                        LAMPAU
+                    </span>
+                </div>
             </template>
 
             <template #cell-payment_status="{ row }">
@@ -315,7 +337,7 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
         <Modal :show="isEditModalOpen" title="Edit Transaksi (Owner)" @close="isEditModalOpen = false">
             <form @submit.prevent="submitEdit" class="space-y-4">
                 <div v-for="(item, index) in editForm.items" :key="index" class="p-3 bg-gray-50 dark:bg-gray-800 rounded-lg border dark:border-gray-700">
-                    <div class="flex justify-between text-sm font-bold mb-2">
+                    <div class="flex justify-between text-sm font-bold mb-2 text-gray-800 dark:text-white">
                         <span>{{ products.find(p => p.id == item.product_id)?.name || 'Produk' }}</span>
                     </div>
                     <IntegerInput

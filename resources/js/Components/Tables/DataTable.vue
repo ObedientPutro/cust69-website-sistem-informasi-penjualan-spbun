@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { debounce } from 'lodash';
-import { ref, watch } from 'vue';
+import { ref, watch, computed} from 'vue';
 
 const props = withDefaults(defineProps<{
     rows: any[];
@@ -9,8 +9,11 @@ const props = withDefaults(defineProps<{
     filters?: { search?: string; sort?: string; direction?: string };
     pagination?: any;
     enableActions?: boolean;
+    enableSearch?: boolean;
+    searchInfo?: string;
 }>(), {
-    enableActions: true
+    enableActions: true,
+    enableSearch: true
 });
 
 const search = ref(props.filters?.search || '');
@@ -62,6 +65,9 @@ const refreshTable = (params: object) => {
         { preserveState: true, replace: true, preserveScroll: true },
     );
 };
+
+const prevLink = computed(() => props.pagination?.links?.[0]);
+const nextLink = computed(() => props.pagination?.links?.[props.pagination.links.length - 1]);
 </script>
 
 <template>
@@ -69,17 +75,18 @@ const refreshTable = (params: object) => {
         class="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]"
     >
         <div
+            v-if="enableSearch || $slots.actions || $slots.filters"
             class="flex flex-col items-center justify-between gap-4 border-b border-gray-200 px-5 py-4 sm:flex-row dark:border-gray-700"
         >
             <div
-                class="flex flex-col items-center justify-between gap-4 sm:flex-row"
+                class="flex flex-col items-center justify-between gap-4 sm:flex-row w-full"
             >
-                <div class="relative w-full sm:w-72">
+                <div v-if="enableSearch" class="relative w-full sm:w-72">
                     <input
                         v-model="search"
                         type="text"
-                        placeholder="Search data..."
-                        class="focus:border-brand-500 focus:ring-brand-500/20 w-full rounded-lg border border-gray-300 bg-transparent py-2.5 pr-4 pl-10 text-sm dark:border-gray-700 dark:bg-gray-900"
+                        :placeholder="searchInfo ?? 'Search data...'"
+                        class="focus:border-brand-500 focus:ring-brand-500/20 w-full rounded-lg border border-gray-300 bg-transparent py-2.5 pr-4 pl-10 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white placeholder:text-gray-400"
                     />
                     <span
                         class="absolute top-1/2 left-3 -translate-y-1/2 text-gray-400"
@@ -99,6 +106,7 @@ const refreshTable = (params: object) => {
                         </svg>
                     </span>
                 </div>
+                <div v-else class="w-full"></div>
 
                 <div class="flex gap-2">
                     <slot name="actions" />
@@ -144,34 +152,83 @@ const refreshTable = (params: object) => {
                         <slot name="actions-row" :row="row" />
                     </td>
                 </tr>
-
+                <tr v-if="rows.length === 0">
+                    <td :colspan="columns.length + (enableActions ? 1 : 0)" class="px-5 py-8 text-center text-sm text-gray-500 dark:text-gray-400 italic">
+                        No data available.
+                    </td>
+                </tr>
                 </tbody>
             </table>
         </div>
 
         <div
             v-if="pagination && pagination.links.length > 3"
-            class="flex flex-col items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:flex-row dark:border-gray-700"
+            class="border-t border-gray-200 px-5 py-4 dark:border-gray-700"
         >
-            <div class="text-sm text-gray-500">
-                Showing {{ pagination.from }} to {{ pagination.to }} of
-                {{ pagination.total }} entries
-            </div>
-            <div class="flex flex-wrap justify-center gap-1">
+            <div class="flex items-center justify-between sm:hidden">
                 <button
-                    v-for="(link, i) in pagination.links"
-                    :key="i"
-                    @click="changePage(link.url)"
-                    :disabled="!link.url || link.active"
-                    v-html="link.label"
-                    class="rounded border px-3 py-1 text-sm transition"
-                    :class="[
-                        link.active
-                            ? 'bg-brand-500 border-brand-500 text-white'
-                            : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700',
-                        !link.url ? 'cursor-not-allowed opacity-50' : '',
-                    ]"
-                ></button>
+                    @click="changePage(prevLink?.url)"
+                    :disabled="!prevLink?.url"
+                    class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                    Previous
+                </button>
+
+                <span class="text-sm text-gray-700 dark:text-gray-300">
+                    Page {{ pagination.current_page }} of {{ pagination.last_page }}
+                </span>
+
+                <button
+                    @click="changePage(nextLink?.url)"
+                    :disabled="!nextLink?.url"
+                    class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                    Next
+                </button>
+            </div>
+
+            <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                <div>
+                    <p class="text-sm text-gray-700 dark:text-gray-400">
+                        Showing
+                        <span class="font-medium text-gray-900 dark:text-white">{{ pagination.from }}</span>
+                        to
+                        <span class="font-medium text-gray-900 dark:text-white">{{ pagination.to }}</span>
+                        of
+                        <span class="font-medium text-gray-900 dark:text-white">{{ pagination.total }}</span>
+                        entries
+                    </p>
+                </div>
+                <div>
+                    <nav class="isolate inline-flex -space-x-px rounded-md" aria-label="Pagination">
+                        <template v-for="(link, i) in pagination.links" :key="i">
+
+                            <button
+                                v-if="link.url || link.label !== '...'"
+                                @click="changePage(link.url)"
+                                :disabled="!link.url || link.active"
+                                class="relative inline-flex items-center px-4 py-2 text-sm font-semibold focus:z-20 focus:outline-offset-0 border transition-colors"
+                                :class="[
+                                    link.active
+                                        ? 'z-10 bg-brand-600 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 border-brand-600'
+                                        : 'text-gray-900 hover:bg-gray-50 focus:outline-offset-0 dark:text-gray-200 dark:hover:bg-gray-700 dark:bg-gray-800',
+                                    !link.url ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+                                    i === 0 ? 'rounded-l-md' : '',
+                                    i === pagination.links.length - 1 ? 'rounded-r-md' : ''
+                                ]"
+                                v-html="link.label"
+                            ></button>
+
+                            <span
+                                v-else
+                                class="relative inline-flex items-center px-4 py-2 text-sm font-semibold text-gray-700 focus:outline-offset-0 dark:text-gray-400 dark:bg-gray-800"
+                            >
+                                ...
+                            </span>
+
+                        </template>
+                    </nav>
+                </div>
             </div>
         </div>
     </div>

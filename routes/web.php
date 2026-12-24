@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Core\BankAccountController;
 use App\Http\Controllers\Core\CustomerController;
 use App\Http\Controllers\Core\DashboardController;
 use App\Http\Controllers\Core\InventoryController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\Report\ReportController;
 use App\Http\Controllers\Transaction\DebtController;
 use App\Http\Controllers\Transaction\ShiftController;
 use App\Http\Controllers\Transaction\TransactionController;
+use App\Http\Controllers\Transaction\TransferGalleryController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -86,6 +88,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
 
         Route::put('/customers/{customer}/limit', [CustomerController::class, 'updateLimit'])->name('customers.update-limit');
+        Route::put('/settings/customers/default-limit', [CustomerController::class, 'saveDefaultLimit'])->name('customers.default-limit');
 
         // --- MASTER DATA: PRODUCTS (BBM) ---
         Route::post('/products', [ProductController::class, 'store'])->name('products.save');
@@ -114,6 +117,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/export/{type}', [ReportController::class, 'export'])->name('export');
         });
 
+        // BACKDATE TRANSACTION ROUTES
+        Route::get('/transactions/backdate', [TransactionController::class, 'createBackdate'])->name('transactions.backdate');
+        Route::post('/transactions/backdate', [TransactionController::class, 'storeBackdate'])->name('transactions.store-backdate');
+
         // CRUD Transaksi (Edit & Hapus & Update Backdate)
         Route::put('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
         Route::post('/transactions/{transaction}', [TransactionController::class, 'return'])->name('transactions.return');
@@ -130,6 +137,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
         Route::delete('/notifications/clear-read', [NotificationController::class, 'destroyAllRead'])->name('notifications.destroy-read');
         Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
+
+        // --- GALERI BUKTI TRANSFER ---
+        Route::get('/transfer-gallery', [TransferGalleryController::class, 'index'])->name('transfer-gallery.index');
+        Route::get('/transfer-gallery/data', [TransferGalleryController::class, 'data'])->name('transfer-gallery.data');
+        Route::patch('/transfer-gallery/{transaction}/check', [TransferGalleryController::class, 'updateCheck'])->name('transfer-gallery.check');
+
+        // --- MASTER DATA: BANK ACCOUNTS ---
+        Route::get('/bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+        Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.save');
+        Route::put('/bank-accounts/{bankAccount}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
+        Route::delete('/bank-accounts/{bankAccount}', [BankAccountController::class, 'destroy'])->name('bank-accounts.delete');
+        Route::patch('/bank-accounts/{bankAccount}/toggle', [BankAccountController::class, 'toggleStatus'])->name('bank-accounts.toggle-status');
     });
 
 });

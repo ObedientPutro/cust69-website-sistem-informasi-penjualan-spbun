@@ -9,6 +9,7 @@ import TextInput from '@/Components/FormElements/TextInput.vue';
 import TextArea from '@/Components/FormElements/TextArea.vue';
 import SelectInput from '@/Components/FormElements/SelectInput.vue';
 import DatePicker from '@/Components/FormElements/DatePicker.vue';
+import ImageViewerModal from '@/Components/Ui/ImageViewerModal.vue';
 import FileDropzone from '@/Components/FormElements/FileDropzone.vue';
 import Badge from '@/Components/Ui/Badge.vue';
 import Modal from '@/Components/Ui/Modal.vue';
@@ -31,10 +32,9 @@ const columns = [
     { label: 'Waktu / Tanggal', key: 'opened_at', sortable: true, align: 'left' },
     { label: 'Produk', key: 'product', sortable: false, align: 'center' },
     { label: 'Petugas', key: 'opener', sortable: false, align: 'left' },
-    { label: 'Meteran', key: 'totalizers', sortable: false, align: 'left' },
+    { label: 'Meteran', key: 'totalizers', sortable: false, align: 'right' },
     { label: 'Rekonsiliasi (Fisik vs Sys)', key: 'reconciliation', sortable: false, align: 'center' },
     { label: 'Status', key: 'status', sortable: true, align: 'center' },
-    { label: 'Aksi', key: 'actions', sortable: false, align: 'center' },
 ];
 
 const filterForm = ref({
@@ -149,6 +149,16 @@ const openNoteModal = (row: any) => {
     isNoteModalVisible.value = true;
 };
 
+const isViewerOpen = ref(false);
+const viewerUrl = ref<string>('');
+const viewerAlt = ref<string>('');
+
+const openProofViewer = (url: string, title: string) => {
+    viewerUrl.value = url;
+    viewerAlt.value = title;
+    isViewerOpen.value = true;
+};
+
 // --- HELPER ---
 const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleString('id-ID', {
@@ -158,14 +168,9 @@ const formatDate = (dateString: string) => {
 
 const formatNumber = (num: number | string) => {
     if (num === null || num === undefined || num === '') return '-';
-
-    // 1. Pastikan nilai adalah angka float
     const value = typeof num === 'string' ? parseFloat(num) : num;
-
-    // 2. Format ID tanpa pemisah ribuan (useGrouping: false)
-    // Contoh: 12345.50 -> "12345,50"
     return new Intl.NumberFormat('id-ID', {
-        useGrouping: false // <--- INI KUNCINYA (Matikan Titik Ribuan)
+        useGrouping: false
     }).format(value);
 };
 </script>
@@ -190,7 +195,7 @@ const formatNumber = (num: number | string) => {
                      :class="activeShifts[product.id] ? 'border-green-100 bg-green-100/50 dark:border-green-800 dark:bg-green-900/20' : 'border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-800'"
                 >
                     <h3 class="font-bold text-lg text-gray-800 dark:text-white">{{ product.name }}</h3>
-                    <Badge :color="activeShifts[product.id] ? 'success' : 'secondary'">
+                    <Badge :color="activeShifts[product.id] ? 'success' : 'light'">
                         {{ activeShifts[product.id] ? 'SHIFT OPEN' : 'CLOSED' }}
                     </Badge>
                 </div>
@@ -249,7 +254,33 @@ const formatNumber = (num: number | string) => {
             <h3 class="text-lg font-bold text-gray-800 dark:text-white">Riwayat Aktivitas Shift</h3>
         </div>
 
-        <DataTable :rows="history.data" :columns="columns" :pagination="history" :filters="filters" :enable-actions="false">
+        <DataTable
+            :rows="history.data"
+            :columns="columns"
+            :pagination="history"
+            :filters="filters"
+            :searchInfo="'Cari Operator, Petugas & Status'"
+        >
+            <template #filters>
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3 w-full">
+                    <div class="md:col-span-4">
+                        <DatePicker v-model="filterForm.start_date" placeholder="Dari Tanggal" />
+                    </div>
+                    <div class="md:col-span-4">
+                        <DatePicker v-model="filterForm.end_date" placeholder="Sampai Tanggal" />
+                    </div>
+
+                    <div class="md:col-span-4">
+                        <SelectInput v-model="filterForm.product_id">
+                            <option value="">Semua Produk BBM</option>
+                            <option v-for="p in products" :key="p.id" :value="p.id">
+                                {{ p.name }}
+                            </option>
+                        </SelectInput>
+                    </div>
+                </div>
+            </template>
+
             <template #cell-opened_at="{ row }">
                 <div class="text-sm">
                     <span class="block font-medium text-gray-800 dark:text-white">{{ formatDate(row.opened_at) }}</span>
@@ -261,15 +292,43 @@ const formatNumber = (num: number | string) => {
 
             <template #cell-opener="{ row }">
                 <div class="flex flex-col text-xs gap-1">
-                    <div class="flex items-center gap-1"><span class="w-8 text-gray-400">Buka:</span><span class="font-medium">{{ row.opener?.name }}</span></div>
-                    <div v-if="row.closer" class="flex items-center gap-1"><span class="w-8 text-gray-400">Tutup:</span><span class="font-medium">{{ row.closer?.name }}</span></div>
+                    <div class="flex items-center gap-1"><span class="w-8 text-gray-400">Buka:</span><span class="font-medium text-gray-700 dark:text-gray-300">{{ row.opener?.name }}</span></div>
+                    <div v-if="row.closer" class="flex items-center gap-1"><span class="w-8 text-gray-400">Tutup:</span><span class="font-medium text-gray-700 dark:text-gray-300">{{ row.closer?.name }}</span></div>
                 </div>
             </template>
 
             <template #cell-totalizers="{ row }">
-                <div class="text-xs text-right">
-                    <div><span class="text-gray-400">Aw:</span> <span class="font-mono">{{ formatNumber(row.opening_totalizer) }}</span></div>
-                    <div v-if="row.closing_totalizer"><span class="text-gray-400">Ak:</span> <span class="font-mono">{{ formatNumber(row.closing_totalizer) }}</span></div>
+                <div class="text-xs text-right text-gray-700 dark:text-gray-300 space-y-1">
+
+                    <div class="flex items-center justify-end gap-2">
+                        <button
+                            v-if="row.opening_proof_url"
+                            @click.stop="openProofViewer(row.opening_proof_url, 'Bukti Meteran Awal')"
+                            class="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition"
+                            title="Lihat Foto Awal"
+                        >
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </button>
+                        <div>
+                            <span class="text-gray-400">Aw:</span>
+                            <span class="font-mono font-medium">{{ formatNumber(row.opening_totalizer) }}</span>
+                        </div>
+                    </div>
+
+                    <div v-if="row.closing_totalizer" class="flex items-center justify-end gap-2">
+                        <button
+                            v-if="row.closing_proof_url"
+                            @click.stop="openProofViewer(row.closing_proof_url, 'Bukti Meteran Akhir')"
+                            class="text-green-500 hover:text-green-600 dark:text-green-400 dark:hover:text-green-300 transition"
+                            title="Lihat Foto Akhir"
+                        >
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </button>
+                        <div>
+                            <span class="text-gray-400">Ak:</span>
+                            <span class="font-mono font-medium">{{ formatNumber(row.closing_totalizer) }}</span>
+                        </div>
+                    </div>
                 </div>
             </template>
 
@@ -284,21 +343,21 @@ const formatNumber = (num: number | string) => {
                             </span>
                         </div>
 
-                        <span class="text-gray-300 mx-1">vs</span>
+                        <span class="text-gray-300 dark:text-gray-600 mx-1">vs</span>
 
                         <div class="flex flex-col items-end">
                             <span class="text-[10px] text-gray-400 uppercase font-bold">Sistem (POS)</span>
-                            <span class="font-bold text-blue-600">
+                            <span class="font-bold text-blue-600 dark:text-blue-400">
                                 {{ formatNumber(row.system_transaction_liter) }}
                             </span>
                         </div>
                     </div>
 
                     <div v-if="Math.abs(getDiff(row)) > 1" class="w-full text-center">
-                        <div class="inline-flex items-center gap-1 px-2 py-1 rounded border text-xs font-bold w-full justify-center"
+                        <div class="inline-flex items-center gap-1 px-2 py-1 rounded border text-xs font-bold w-full justify-center transition-colors"
                              :class="getDiff(row) > 0
-                                ? 'bg-orange-50 text-orange-700 border-orange-200'
-                                : 'bg-red-50 text-red-700 border-red-200'">
+                                ? 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/20'
+                                : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20'">
 
                             <span v-if="getDiff(row) > 0">⚠ Lebih: {{ formatNumber(getDiff(row)) }} L</span>
                             <span v-else>⚠ Kurang: {{ formatNumber(Math.abs(getDiff(row))) }} L</span>
@@ -306,7 +365,7 @@ const formatNumber = (num: number | string) => {
                     </div>
 
                     <div v-else class="w-full text-center">
-                        <div class="inline-flex items-center gap-1 px-2 py-1 rounded bg-green-50 border border-green-200 text-green-700 text-xs font-bold w-full justify-center">
+                        <div class="inline-flex items-center gap-1 px-2 py-1 rounded bg-green-50 border border-green-200 text-green-700 dark:bg-green-500/10 dark:text-green-400 dark:border-green-500/20 text-xs font-bold w-full justify-center transition-colors">
                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                             Match
                         </div>
@@ -323,19 +382,20 @@ const formatNumber = (num: number | string) => {
                 </div>
             </template>
 
-            <template #cell-actions="{ row }">
+            <template #actions-row="{ row }">
                 <Button
                     v-if="isOwner && needsAudit(row)"
                     variant="danger"
                     @click="openAuditModal(row)"
                     class="whitespace-nowrap"
+                    size="sm"
                 >
-                    ⚠ Audit Sekarang
+                    ⚠ Audit
                 </Button>
                 <button
                     v-if="row.is_audited"
                     @click="openNoteModal(row)"
-                    class="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition"
+                    class="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20 dark:hover:bg-blue-500/20"
                     title="Lihat Catatan Audit"
                 >
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
@@ -346,19 +406,19 @@ const formatNumber = (num: number | string) => {
 
         <Modal :show="isNoteModalVisible" title="Catatan Audit Owner" @close="isNoteModalVisible = false" maxWidth="md">
             <div class="space-y-4">
-                <div class="bg-gray-50 p-3 rounded-lg border dark:bg-gray-800 dark:border-gray-700">
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 dark:bg-gray-800 dark:border-gray-700">
                     <p class="text-xs text-gray-500 uppercase font-bold">Shift</p>
                     <p class="font-medium text-gray-800 dark:text-white">{{ selectedShiftInfo }}</p>
                 </div>
 
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">Isi Catatan:</label>
-                    <div class="p-4 bg-yellow-50 text-yellow-900 rounded-xl border border-yellow-200 text-sm leading-relaxed whitespace-pre-wrap dark:bg-yellow-900/20 dark:text-yellow-100 dark:border-yellow-800">
+                    <div class="p-4 bg-yellow-50 text-yellow-900 rounded-xl border border-yellow-200 text-sm leading-relaxed whitespace-pre-wrap dark:bg-yellow-900/10 dark:text-yellow-200 dark:border-yellow-800/30">
                         {{ selectedNote }}
                     </div>
                 </div>
 
-                <div class="flex justify-end pt-2">
+                <div class="flex justify-end pt-2 border-t dark:border-gray-700">
                     <Button type="button" variant="outline" @click="isNoteModalVisible = false">Tutup</Button>
                 </div>
             </div>
@@ -366,7 +426,7 @@ const formatNumber = (num: number | string) => {
 
         <Modal :show="isOpenModalVisible" title="Buka Shift Operasional" @close="isOpenModalVisible = false">
             <form @submit.prevent="submitOpen" class="space-y-4">
-                <div class="bg-blue-50 p-4 rounded-xl mb-4 dark:bg-blue-900/20">
+                <div class="bg-blue-50 p-4 rounded-xl mb-4 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800">
                     <p class="text-sm text-blue-800 dark:text-blue-300">
                         Anda akan membuka shift untuk produk: <br>
                         <span class="font-bold text-lg">{{ selectedProduct?.name }}</span>
@@ -383,7 +443,7 @@ const formatNumber = (num: number | string) => {
 
         <Modal :show="isCloseModalVisible" title="Tutup Shift (Closing)" @close="isCloseModalVisible = false">
             <form @submit.prevent="submitClose" class="space-y-4">
-                <div class="bg-orange-50 p-4 rounded-xl mb-4 dark:bg-orange-900/20">
+                <div class="bg-orange-50 p-4 rounded-xl mb-4 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-800">
                     <p class="text-sm text-orange-800 dark:text-orange-300">
                         Menutup shift untuk: <strong>{{ selectedProduct?.name }}</strong><br>
                         Meter Awal: <span class="font-mono">{{ selectedShift?.opening_totalizer }}</span>
@@ -418,17 +478,17 @@ const formatNumber = (num: number | string) => {
                     <h4 class="font-bold text-red-800 dark:text-red-300 mb-2">Terdeteksi Selisih Volume!</h4>
                     <div class="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                            <span class="block text-gray-500">Penjualan Fisik (Mesin):</span>
+                            <span class="block text-gray-500 dark:text-gray-400">Penjualan Fisik (Mesin):</span>
                             <span class="font-mono font-bold text-gray-800 dark:text-white text-lg">{{ formatNumber(shiftToAudit.total_sales_liter) }} L</span>
                         </div>
                         <div>
-                            <span class="block text-gray-500">Tercatat di Sistem:</span>
-                            <span class="font-mono font-bold text-blue-600 text-lg">{{ formatNumber(shiftToAudit.system_transaction_liter) }} L</span>
+                            <span class="block text-gray-500 dark:text-gray-400">Tercatat di Sistem:</span>
+                            <span class="font-mono font-bold text-blue-600 dark:text-blue-400 text-lg">{{ formatNumber(shiftToAudit.system_transaction_liter) }} L</span>
                         </div>
                     </div>
                     <div class="mt-3 pt-3 border-t border-red-200 dark:border-red-700 flex justify-between items-center">
-                        <span class="text-red-700 font-bold">Total Selisih:</span>
-                        <span class="text-xl font-black text-red-600">{{ formatNumber(getDiff(shiftToAudit)) }} Liter</span>
+                        <span class="text-red-700 dark:text-red-300 font-bold">Total Selisih:</span>
+                        <span class="text-xl font-black text-red-600 dark:text-red-400">{{ formatNumber(getDiff(shiftToAudit)) }} Liter</span>
                     </div>
                 </div>
 
@@ -442,13 +502,20 @@ const formatNumber = (num: number | string) => {
                         :error="auditForm.errors.owner_note"
                     />
 
-                    <div class="flex justify-end gap-3 pt-2">
+                    <div class="flex justify-end gap-3 pt-2 border-t dark:border-gray-700">
                         <Button type="button" variant="outline" @click="isAuditModalVisible = false">Batal</Button>
                         <Button type="submit" variant="primary" :processing="auditForm.processing">Simpan & Selesaikan Audit</Button>
                     </div>
                 </form>
             </div>
         </Modal>
+
+        <ImageViewerModal
+            :show="isViewerOpen"
+            :image-src="viewerUrl"
+            :alt-text="viewerAlt"
+            @close="isViewerOpen = false"
+        />
 
     </AdminLayout>
 </template>

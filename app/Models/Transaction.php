@@ -18,11 +18,13 @@ class Transaction extends Model
 
     protected $fillable = [
         'trx_code',
+        'is_backdate',
         'user_id',
         'customer_id',
         'pump_shift_id',
         'transaction_date',
         'payment_method',
+        'bank_account_id',
         'payment_status',
         'payment_proof',
         'repayment_method',
@@ -35,6 +37,7 @@ class Transaction extends Model
     protected $casts = [
         'transaction_date' => 'datetime',
         'paid_at' => 'datetime',
+        'transfer_checked_at' => 'datetime',
         'grand_total' => 'float',
         'was_stock_minus' => 'boolean',
         'payment_method' => PaymentMethodEnum::class,
@@ -91,5 +94,15 @@ class Transaction extends Model
     public function pumpShift(): BelongsTo
     {
         return $this->belongsTo(PumpShift::class);
+    }
+
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(BankAccount::class);
+    }
+
+    public function transferChecker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'transfer_checked_by');
     }
 }
