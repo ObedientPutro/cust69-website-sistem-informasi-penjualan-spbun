@@ -24,6 +24,8 @@ interface Photo {
     id: number;
     trx_code: string;
     transaction_date: string;
+    transfer_date: string;
+    is_repayment: boolean;
     bank_account_id: number | null;
     grand_total: number;
     payment_proof_url: string | null;
@@ -674,8 +676,9 @@ onBeforeUnmount(() => {
                         <div class="space-y-1 p-3">
                             <p class="break-words text-sm font-bold text-gray-800 dark:text-white">{{ rupiah(photo.grand_total) }}</p>
                             <p class="truncate text-xs text-gray-600 dark:text-gray-300">{{ photo.ship_name || photo.manager_name || '-' }}</p>
-                            <p class="truncate text-xs text-gray-500">{{ photo.trx_code }} · {{ photo.transaction_date.slice(11, 16) }}</p>
-                            <p v-if="photo.is_backdate" class="text-[11px] font-medium text-amber-700 dark:text-amber-300">Transaksi lampau</p>
+                            <p class="truncate text-xs text-gray-500">{{ photo.trx_code }} · {{ photo.transfer_date.slice(11, 16) }}</p>
+                            <p v-if="photo.is_repayment" class="text-[11px] font-medium text-brand-600 dark:text-brand-400">Pelunasan Piutang</p>
+                            <p v-else-if="photo.is_backdate" class="text-[11px] font-medium text-amber-700 dark:text-amber-300">Transaksi lampau</p>
                         </div>
                     </button>
                 </div>
@@ -756,10 +759,11 @@ onBeforeUnmount(() => {
                     <div class="mx-auto grid max-w-4xl grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-5">
                         <div class="min-w-0">
                             <p class="viewer-amount break-words font-bold" :class="{ 'viewer-amount-long': rupiah(activePhoto.grand_total).length > 14 }">{{ rupiah(activePhoto.grand_total) }}</p>
-                            <p class="mt-1 break-words text-[10px] leading-snug text-gray-500 sm:text-xs dark:text-gray-400">{{ dateTimeLabel(activePhoto.transaction_date) }}</p>
+                            <p class="mt-1 break-words text-[10px] leading-snug text-gray-500 sm:text-xs dark:text-gray-400">{{ dateTimeLabel(activePhoto.transfer_date) }}</p>
                             <p class="mt-2 break-words leading-snug sm:text-sm" :class="((activePhoto.ship_name?.length || 0) + (activePhoto.manager_name?.length || 0)) > 24 ? 'text-[10px]' : 'text-xs'">{{ activePhoto.ship_name || '-' }} · {{ activePhoto.manager_name || '-' }}</p>
-                            <p class="mt-1 break-words text-[10px] leading-snug text-gray-500 sm:text-xs dark:text-gray-400">Operator: {{ activePhoto.operator_name || '-' }}</p>
-                            <p v-if="activePhoto.is_backdate" class="mt-1 text-[10px] font-medium text-amber-700 sm:text-xs dark:text-amber-300">Transaksi lampau</p>
+                            <p class="mt-1 break-words text-[10px] leading-snug text-gray-500 sm:text-xs dark:text-gray-400">{{ activePhoto.is_repayment ? 'Operator transaksi:' : 'Operator:' }} {{ activePhoto.operator_name || '-' }}</p>
+                            <p v-if="activePhoto.is_repayment" class="mt-1 break-words text-[10px] font-medium text-brand-600 sm:text-xs dark:text-brand-400">Pelunasan Piutang</p>
+                            <p v-else-if="activePhoto.is_backdate" class="mt-1 text-[10px] font-medium text-amber-700 sm:text-xs dark:text-amber-300">Transaksi lampau</p>
                         </div>
                         <div class="min-w-0">
                             <span class="inline-flex max-w-full rounded-full px-2 py-1 text-[11px] font-medium leading-tight sm:px-3 sm:text-sm" :class="activePhoto.is_checked ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'">

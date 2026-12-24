@@ -32,11 +32,25 @@ class TransferGalleryService
 
         return Transaction::query()
             ->valid()
-            ->where('payment_method', PaymentMethodEnum::TRANSFER->value)
             ->whereNotNull('payment_proof')
             ->where('payment_proof', '!=', '')
-            ->where('transaction_date', '>=', $start->toDateTimeString())
-            ->where('transaction_date', '<', $end->toDateTimeString());
+            ->where(function (Builder $query) use ($start, $end) {
+                // Transfer POS langsung: tanggal transaksi.
+                $query->where(function (Builder $direct) use ($start, $end) {
+                    $direct->where('payment_method', PaymentMethodEnum::TRANSFER->value)
+                        ->where('transaction_date', '>=', $start->toDateTimeString())
+                        ->where('transaction_date', '<', $end->toDateTimeString());
+                })
+                    // Pelunasan BON melalui transfer: tanggal uang diterima/dicatat.
+                    ->orWhere(function (Builder $repayment) use ($start, $end) {
+                        $repayment->where('payment_method', PaymentMethodEnum::BON->value)
+                            ->where('payment_status', PaymentStatusEnum::PAID->value)
+                            ->where('repayment_method', PaymentMethodEnum::TRANSFER->value)
+                            ->whereNotNull('paid_at')
+                            ->where('paid_at', '>=', $start->toDateTimeString())
+                            ->where('paid_at', '<', $end->toDateTimeString());
+                    });
+            });
     }
 
     /**
@@ -113,6 +127,8 @@ class TransferGalleryService
                 'payment_proof',
                 'payment_method',
                 'payment_status',
+                'repayment_method',
+                'paid_at',
                 'is_backdate',
                 'transfer_checked_at',
                 'transfer_checked_by',
@@ -122,7 +138,10 @@ class TransferGalleryService
                 'user:id,name',
                 'transferChecker:id,name',
             ])
-            ->orderByDesc('transaction_date')
+            ->orderByRaw(
+                'CASE WHEN payment_method = ? THEN paid_at ELSE transaction_date END DESC',
+                [PaymentMethodEnum::BON->value]
+            )
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'page', $page)
             ->appends([
@@ -132,11 +151,16 @@ class TransferGalleryService
                 'status' => $status,
             ])
             ->through(function (Transaction $transaction): array {
+                $isRepayment = $transaction->payment_method === PaymentMethodEnum::BON;
+                $transferDate = $isRepayment ? $transaction->paid_at : $transaction->transaction_date;
+
                 return [
                     'id' => $transaction->id,
                     'trx_code' => $transaction->trx_code,
                     'transaction_date' => $transaction->transaction_date
                         ->format('Y-m-d H:i:s'),
+                    'transfer_date' => $transferDate->format('Y-m-d H:i:s'),
+                    'is_repayment' => $isRepayment,
                     'bank_account_id' => $transaction->bank_account_id,
                     'grand_total' => (float) $transaction->grand_total,
 
@@ -165,6 +189,7 @@ class TransferGalleryService
         $fields = [
             'id', 'transaction_date', 'grand_total', 'bank_account_id',
             'payment_proof', 'payment_method', 'payment_status', 'is_backdate',
+            'repayment_method', 'paid_at',
             'transfer_checked_at', 'transfer_checked_by',
         ];
 
@@ -188,8 +213,14 @@ class TransferGalleryService
                 ->lockForUpdate()
                 ->findOrFail($transactionId);
 
+            $isDirectTransfer = $transaction->payment_method === PaymentMethodEnum::TRANSFER;
+            $isTransferRepayment = $transaction->payment_method === PaymentMethodEnum::BON
+                && $transaction->payment_status === PaymentStatusEnum::PAID
+                && $transaction->repayment_method === PaymentMethodEnum::TRANSFER
+                && $transaction->paid_at !== null;
+
             if (
-                $transaction->payment_method !== PaymentMethodEnum::TRANSFER
+                (!$isDirectTransfer && !$isTransferRepayment)
                 || $transaction->payment_status === PaymentStatusEnum::RETURNED
                 || !filled($transaction->payment_proof)
             ) {

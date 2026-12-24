@@ -225,11 +225,13 @@ class TransactionService
                 round((float) $transaction->getOriginal('grand_total'), 2)
                 !== round((float) $grandTotal, 2);
 
-            // Reset checklist apabila nominal atau tanggal transaksi berubah.
-            if (
-                $transaction->payment_method === PaymentMethodEnum::TRANSFER
-                && ($dateChanged || $amountChanged)
-            ) {
+            // Reset checklist untuk transfer langsung maupun pelunasan BON melalui transfer.
+            $isTransfer = $transaction->payment_method === PaymentMethodEnum::TRANSFER
+                || ($transaction->payment_method === PaymentMethodEnum::BON
+                    && $transaction->payment_status === PaymentStatusEnum::PAID
+                    && $transaction->repayment_method === PaymentMethodEnum::TRANSFER);
+
+            if ($isTransfer && ($dateChanged || $amountChanged)) {
                 $transaction->transfer_checked_at = null;
                 $transaction->transfer_checked_by = null;
             }
@@ -264,10 +266,9 @@ class TransactionService
                 'note' => $transaction->note . " [RETURNED: $reason]",
             ]);
 
-            if ($transaction->payment_method === PaymentMethodEnum::TRANSFER) {
-                $transaction->transfer_checked_at = null;
-                $transaction->transfer_checked_by = null;
-            }
+            // Transaksi yang dibatalkan tidak boleh menyisakan checklist pemeriksaan.
+            $transaction->transfer_checked_at = null;
+            $transaction->transfer_checked_by = null;
 
             $transaction->save();
 

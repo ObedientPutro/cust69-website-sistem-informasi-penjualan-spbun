@@ -20,6 +20,12 @@ import IntegerInput from "@/Components/FormElements/IntegerInput.vue";
 const props = defineProps<{
     debts: any;
     products: any[];
+    bankAccounts: {
+        id: number;
+        bank_name: string;
+        account_number: string;
+        account_holder: string;
+    }[];
     totalUnpaid: number;
     totalBonFilter: number;
     filters: any
@@ -90,8 +96,31 @@ const selectedTransaction = ref<any>(null);
 // Form Bayar
 const payForm = useForm({
     repayment_method: 'cash',
+    bank_account_id: '' as string | number,
     payment_proof: null as File | null,
     _method: 'post',
+});
+
+const bankOptions = computed(() => props.bankAccounts.map(account => ({
+    value: account.id,
+    label: `${account.bank_name} - ${account.account_number} (${account.account_holder})`,
+})));
+
+const canRepay = computed(() =>
+    payForm.repayment_method === 'cash' ||
+    (payForm.repayment_method === 'transfer' &&
+        !!payForm.bank_account_id &&
+        bankOptions.value.some(option => option.value === Number(payForm.bank_account_id)) &&
+        !!payForm.payment_proof)
+);
+
+watch(() => payForm.repayment_method, method => {
+    payForm.clearErrors('repayment_method');
+    if (method !== 'transfer') {
+        payForm.bank_account_id = '';
+        payForm.payment_proof = null;
+        payForm.clearErrors('bank_account_id', 'payment_proof');
+    }
 });
 
 // Form Edit (Sama dengan Transaction History)
@@ -105,15 +134,20 @@ const editForm = useForm({
 const openPayModal = (row: any) => {
     selectedTransaction.value = row;
     payForm.reset();
+    payForm.clearErrors();
     isPayModalOpen.value = true;
 };
 
 const submitRepayment = () => {
+    if (!selectedTransaction.value || payForm.processing || !canRepay.value) return;
+
     payForm.post(route('debts.repay', selectedTransaction.value.id), {
+        forceFormData: true,
         onSuccess: () => {
             isPayModalOpen.value = false;
             swal.toast('Pelunasan berhasil!', 'success');
         },
+        onError: () => swal.toast('Pelunasan gagal. Periksa kembali data.', 'error'),
         preserveScroll: true
     });
 };
@@ -248,6 +282,9 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
                 <Badge :color="row.payment_status === 'paid' ? 'success' : 'error'" variant="light">
                     {{ row.payment_status === 'paid' ? 'Lunas' : 'Belum Lunas' }}
                 </Badge>
+                <div v-if="row.payment_status === 'paid' && row.repayment_method === 'transfer'" class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                    {{ row.bank_account ? row.bank_account.bank_name + ' · ' + row.bank_account.account_number : 'Transfer · Belum ditentukan' }}
+                </div>
                 <div v-if="row.paid_at" class="mt-1 text-[10px] text-green-600">
                     Paid: {{ new Date(row.paid_at).toLocaleDateString('id-ID') }}
                 </div>
@@ -310,18 +347,30 @@ const formatDate = (date: string) => new Date(date).toLocaleString('id-ID', { da
             </div>
 
             <form @submit.prevent="submitRepayment" class="space-y-5">
-                <SelectInput v-model="payForm.repayment_method" label="Metode Pelunasan">
+                <SelectInput v-model="payForm.repayment_method" label="Metode Pelunasan" :error="payForm.errors.repayment_method" :disabled="payForm.processing">
                     <option value="cash">Tunai (Cash)</option>
                     <option value="transfer">Transfer Bank</option>
                 </SelectInput>
 
-                <div v-if="payForm.repayment_method === 'transfer'" class="animate-fade-in">
+                <div v-if="payForm.repayment_method === 'transfer'" class="animate-fade-in space-y-4">
+                    <SelectInput
+                        v-model="payForm.bank_account_id"
+                        label="Rekening Tujuan"
+                        placeholder="Pilih rekening tujuan"
+                        :options="bankOptions"
+                        :error="payForm.errors.bank_account_id"
+                        :disabled="payForm.processing || bankOptions.length === 0"
+                        required
+                    />
+                    <p v-if="bankOptions.length === 0" class="text-sm text-error-600 dark:text-error-400">
+                        Belum ada rekening aktif. Hubungi owner untuk mengaktifkan rekening.
+                    </p>
                     <FileDropzone v-model="payForm.payment_proof" label="Bukti Transfer (Wajib)" accept="image/*" :error="payForm.errors.payment_proof" />
                 </div>
 
                 <div class="mt-6 flex justify-end gap-3 border-t border-gray-100 dark:border-gray-700 pt-4">
                     <Button type="button" variant="outline" @click="isPayModalOpen = false">Batal</Button>
-                    <Button type="submit" variant="primary" :processing="payForm.processing">Proses Lunas</Button>
+                    <Button type="submit" variant="primary" :processing="payForm.processing" :disabled="!canRepay">Proses Lunas</Button>
                 </div>
             </form>
         </Modal>
